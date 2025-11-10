@@ -1,0 +1,316 @@
+import React, { useState } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  Legend,
+  BarChart,
+  Bar,
+} from "recharts";
+
+const QOE_SERIES = [
+  { month: "Jan", loss: 5, jitter: 12, latency: 45 },
+  { month: "Feb", loss: 7, jitter: 18, latency: 50 },
+  { month: "Mar", loss: 3, jitter: 15, latency: 60 },
+  { month: "Apr", loss: 4, jitter: 10, latency: 55 },
+  { month: "May", loss: 6, jitter: 14, latency: 58 },
+  { month: "Jun", loss: 5, jitter: 16, latency: 52 },
+];
+
+const INCIDENTS_BY_LINK = {
+  "Link-1": [
+    {
+      id: "inc-1",
+      time: "Nov 9, 2025 10:24 am",
+      mediaType: "Voice",
+      description:
+        "Link-1 on Edge-1 experienced critical degradation for 2 minutes which was reduced to 0 min by SD-WAN",
+      beforeLoss: "5%",
+      afterLoss: "1%",
+      beforeScore: "6.7",
+      afterScore: "8.8",
+      appsImpact: [
+        { name: "Zoom", bytes: 180 },
+        { name: "Teams", bytes: 150 },
+        { name: "Salesforce", bytes: 110 },
+        { name: "Jira", bytes: 90 },
+        { name: "Webex", bytes: 70 },
+      ],
+    },
+    {
+      id: "inc-2",
+      time: "Nov 8, 2025 4:30 pm",
+      mediaType: "Video",
+      description: "Short packet loss burst, mitigated by FEC",
+      beforeLoss: "4%",
+      afterLoss: "1%",
+      beforeScore: "6.2",
+      afterScore: "8.4",
+      appsImpact: [
+        { name: "Webex", bytes: 150 },
+        { name: "Zoom", bytes: 120 },
+        { name: "Teams", bytes: 80 },
+      ],
+    },
+  ],
+};
+
+export default function LinkDetailPage() {
+  const { linkId } = useParams();
+  const navigate = useNavigate();
+
+  const incidents = INCIDENTS_BY_LINK[linkId] || [];
+  const [selectedIncidentId, setSelectedIncidentId] = useState(
+    incidents[0]?.id
+  );
+
+  const selectedIncident =
+    incidents.find((i) => i.id === selectedIncidentId) || incidents[0];
+
+  return (
+    <div className="link-detail-page">
+      {/* breadcrumb */}
+      <div className="link-detail-top">
+        <button
+          onClick={() => navigate("/link-insights")}
+          className="link-detail-breadcrumb"
+        >
+          Link Insights /
+        </button>
+        <span className="link-detail-breadcrumb-current">{linkId}</span>
+      </div>
+
+      {/* headline */}
+      <div className="link-detail-headline">
+        <h1>{linkId}</h1>
+        <p>
+          {linkId} on Edge-1 had {incidents.length || 0} incidents over the past
+          1 year leading to total of 30 minutes of fair degradation and 45
+          minutes of critical degradation.
+        </p>
+      </div>
+
+      {/* metric strip */}
+      <div className="link-detail-metric-strip">
+        <div className="link-detail-metric-card">
+          <p className="label">Packet Loss</p>
+          <p className="value">2%</p>
+          <p className="foot">Improved</p>
+        </div>
+        <div className="link-detail-metric-card">
+          <p className="label">Total Jitter Observed</p>
+          <p className="value">10 ms</p>
+          <p className="foot">Stable</p>
+        </div>
+        <div className="link-detail-metric-card">
+          <p className="label">Total Latency Observed</p>
+          <p className="value">95 ms</p>
+          <p className="foot">Slightly elevated</p>
+        </div>
+        <div className="link-detail-metric-card">
+          <p className="label">Applications</p>
+          <p className="value">20</p>
+          <p className="foot">Active during incidents</p>
+        </div>
+        <div className="link-detail-metric-card">
+          <p className="label">Media type</p>
+          <p className="value">Voice / Video</p>
+          <p className="foot">
+            <span className="legend purple"></span>
+            <span className="legend teal"></span>
+            <span className="legend yellow"></span>
+          </p>
+        </div>
+      </div>
+
+      {/* body */}
+      <div className="link-detail-body">
+        {/* left rail */}
+        <aside className="link-detail-rail">
+          <div className="rail-header">
+            <p>Incident list</p>
+            <select className="rail-sort">
+              <option>Sort by time</option>
+              <option>Sort by severity</option>
+            </select>
+          </div>
+          <div className="rail-list">
+            {incidents.map((inc) => (
+              <button
+                key={inc.id}
+                className={
+                  inc.id === selectedIncidentId
+                    ? "rail-item active"
+                    : "rail-item"
+                }
+                onClick={() => setSelectedIncidentId(inc.id)}
+              >
+                <span className="rail-dot"></span>
+                <div className="rail-meta">
+                  <p className="rail-title">{linkId}</p>
+                  <p className="rail-sub">Edge-1</p>
+                </div>
+                <span className="rail-time">{inc.time}</span>
+              </button>
+            ))}
+            {incidents.length === 0 && (
+              <p className="muted-small">No incidents for this link.</p>
+            )}
+          </div>
+        </aside>
+
+        {/* main */}
+        <main className="link-detail-main">
+          {/* QoE line chart */}
+          <div className="link-detail-card">
+            <h2>Incident time distribution</h2>
+            <p className="muted-small">
+              Packet loss, jitter and latency trends for this link.
+            </p>
+            <div style={{ height: 210 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={QOE_SERIES}>
+                  <XAxis dataKey="month" />
+                  <YAxis />
+                  <Tooltip />
+                  <Legend />
+                  <Line
+                    type="monotone"
+                    dataKey="latency"
+                    name="Latency (ms)"
+                    stroke="#0079ad"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="jitter"
+                    name="Jitter (ms)"
+                    stroke="#f0ab00"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="loss"
+                    name="Packet loss (%)"
+                    stroke="#c92100"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* INCIDENT DETAIL with better spacing */}
+          <div className="link-detail-card">
+            <h2>Incident detail</h2>
+            {selectedIncident ? (
+              <>
+                <p className="ld-intro">{selectedIncident.description}</p>
+
+                <div className="ld-timeline clean">
+                  <div className="ld-timeline-top">
+                    <span className="ld-chip">
+                      MEDIA TYPE • {selectedIncident.mediaType}
+                    </span>
+                    <label className="ld-show-all">
+                      <input type="checkbox" /> Show all QoE events
+                    </label>
+                  </div>
+
+                  <div className="ld-rows">
+                    <div className="ld-timeline-row">
+                      <span className="ld-row-label">
+                        Before ({selectedIncident.beforeScore})
+                      </span>
+                      <div className="ld-bar">
+                        <div
+                          className="ld-bar-green"
+                          style={{ width: "60%" }}
+                        ></div>
+                        <div
+                          className="ld-bar-red"
+                          style={{ width: "8%" }}
+                        ></div>
+                        <div className="ld-bar-green ld-bar-flex"></div>
+                      </div>
+                    </div>
+
+                    <div className="ld-timeline-row">
+                      <span className="ld-row-label">
+                        After ({selectedIncident.afterScore})
+                      </span>
+                      <div className="ld-bar">
+                        <div className="ld-bar-green ld-bar-flex"></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ld-time-ticks">
+                    {[
+                      "12:24 am",
+                      "2:24 am",
+                      "4:24 am",
+                      "6:24 am",
+                      "8:24 am",
+                      "10:24 am",
+                      "12:24 pm",
+                      "2:24 pm",
+                      "4:24 pm",
+                      "6:24 pm",
+                      "8:24 pm",
+                      "10:24 pm",
+                      "Now",
+                    ].map((t) => (
+                      <span key={t}>{t}</span>
+                    ))}
+                  </div>
+
+                  <div className="ld-metric-line">
+                    <span>
+                      Packet Loss P95: <strong>{selectedIncident.beforeLoss}</strong> →{" "}
+                      <strong>{selectedIncident.afterLoss}</strong>
+                    </span>
+                    <span className="ld-green-up">↑</span>
+                  </div>
+
+                  <p className="ld-footnote">
+                    Please note that the time series shown here only shows the
+                    QoE events which contributed to the incident. There could
+                    potentially be more QoE events which impacts the QoE score.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <p className="muted-small">Select an incident from the left.</p>
+            )}
+          </div>
+
+          {/* APPLICATIONS AS CHART */}
+          <div className="link-detail-card">
+            <h2>Applications during incident</h2>
+            <p className="muted-small">
+              Traffic seen on this link for the selected incident.
+            </p>
+            <div style={{ height: 180 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={selectedIncident?.appsImpact || []}>
+                  <XAxis dataKey="name" />
+                  <YAxis />
+                  <Tooltip />
+                  <Bar dataKey="bytes" fill="#0079ad" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

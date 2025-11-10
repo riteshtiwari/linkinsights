@@ -1,0 +1,504 @@
+import React, { useState, useMemo, useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+import html2canvas from "html2canvas";
+import jsPDF from "jspdf";
+import { linksData } from "./data";
+
+// three time presets
+const DATA_BY_RANGE = {
+  "7d": {
+    kpis: {
+      fair: 120,
+      fairBefore: 140,
+      fairAfter: 8,
+      critical: 10,
+      criticalBefore: 18,
+      criticalAfter: 3,
+      apps: 130,
+    },
+    byISP: [
+      { name: "Frontier", incidents: 5 },
+      { name: "Comcast", incidents: 4 },
+      { name: "AT&T", incidents: 3 },
+      { name: "Verizon", incidents: 2 },
+      { name: "Spectrum", incidents: 1 },
+    ],
+    byEdge: [
+      { name: "Edge-1", incidents: 3 },
+      { name: "Edge-2", incidents: 3 },
+      { name: "Edge-3", incidents: 3 },
+      { name: "Edge-4", incidents: 3 },
+      { name: "Edge-5", incidents: 3 },
+    ],
+    byApp: [
+      { name: "Zoom", incidents: 4 },
+      { name: "Teams", incidents: 3 },
+      { name: "Salesforce", incidents: 2 },
+      { name: "Webex", incidents: 2 },
+    ],
+    totals: "17 total incidents · 5 edges · 10 links",
+  },
+  "30d": {
+    kpis: {
+      fair: 578,
+      fairBefore: 600,
+      fairAfter: 22,
+      critical: 40,
+      criticalBefore: 52,
+      criticalAfter: 12,
+      apps: 410,
+    },
+    byISP: [
+      { name: "Frontier", incidents: 18 },
+      { name: "Comcast", incidents: 12 },
+      { name: "AT&T", incidents: 8 },
+      { name: "Verizon", incidents: 7 },
+      { name: "Spectrum", incidents: 5 },
+    ],
+    byEdge: [
+      { name: "Edge-1", incidents: 10 },
+      { name: "Edge-2", incidents: 10 },
+      { name: "Edge-3", incidents: 10 },
+      { name: "Edge-4", incidents: 10 },
+      { name: "Edge-5", incidents: 10 },
+    ],
+    byApp: [
+      { name: "Zoom", incidents: 14 },
+      { name: "Teams", incidents: 9 },
+      { name: "Salesforce", incidents: 6 },
+      { name: "Webex", incidents: 5 },
+    ],
+    totals: "50 total incidents · 5 edges · 10 links",
+  },
+  "1y": {
+    kpis: {
+      fair: 4320,
+      fairBefore: 4600,
+      fairAfter: 120,
+      critical: 380,
+      criticalBefore: 520,
+      criticalAfter: 140,
+      apps: 3200,
+    },
+    byISP: [
+      { name: "Frontier", incidents: 120 },
+      { name: "Comcast", incidents: 95 },
+      { name: "AT&T", incidents: 80 },
+      { name: "Verizon", incidents: 60 },
+      { name: "Spectrum", incidents: 45 },
+    ],
+    byEdge: [
+      { name: "Edge-1", incidents: 90 },
+      { name: "Edge-2", incidents: 90 },
+      { name: "Edge-3", incidents: 90 },
+      { name: "Edge-4", incidents: 80 },
+      { name: "Edge-5", incidents: 70 },
+    ],
+    byApp: [
+      { name: "Zoom", incidents: 90 },
+      { name: "Teams", incidents: 70 },
+      { name: "Salesforce", incidents: 55 },
+      { name: "Webex", incidents: 50 },
+    ],
+    totals: "395 total incidents · 5 edges · 10 links",
+  },
+};
+
+export default function LinkInsightsPage() {
+  const navigate = useNavigate();
+
+  const [activeView, setActiveView] = useState("isp");
+  const [search, setSearch] = useState("");
+  const [showTech, setShowTech] = useState(false);
+  const [timeRange, setTimeRange] = useState("30d");
+  const [showLinksChart, setShowLinksChart] = useState(true);
+
+  const exportRef = useRef(null);
+
+  const current = DATA_BY_RANGE[timeRange];
+
+  const lastUpdated = useMemo(() => {
+    const d = new Date();
+    return d.toLocaleString(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }, []);
+
+  const filteredLinks = linksData.filter((row) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      row.link.toLowerCase().includes(q) ||
+      row.edge.toLowerCase().includes(q) ||
+      row.isp.toLowerCase().includes(q)
+    );
+  });
+
+  const top10Links = [...linksData]
+    .sort((a, b) => b.incidents - a.incidents)
+    .slice(0, 10)
+    .map((l) => ({
+      name: l.link,
+      incidents: l.incidents,
+    }));
+
+  const handleDownloadCSV = () => {
+    const headers = [
+      "Link",
+      "Edge",
+      "ISP",
+      "Incident Count",
+      "Fair Degradation",
+      "Critical Degradation",
+    ];
+    if (showTech) {
+      headers.push("Latency P95", "Jitter P95", "Loss P95");
+    }
+    headers.push("Last Incident");
+
+    const rows = filteredLinks.map((row) => {
+      const base = [
+        row.link,
+        row.edge,
+        row.isp,
+        row.incidents,
+        row.fair,
+        row.critical,
+      ];
+      if (showTech) {
+        base.push(row.latencyP95, row.jitterP95, row.lossP95);
+      }
+      base.push(row.last);
+      return base;
+    });
+
+    const csv = [headers, ...rows]
+      .map((r) => r.map((x) => `"${x}"`).join(","))
+      .join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.setAttribute("download", "link-insights.csv");
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleDownloadPDF = async () => {
+    if (!exportRef.current) return;
+    const canvas = await html2canvas(exportRef.current, {
+      scale: 2,
+      useCORS: true,
+    });
+    const imgData = canvas.toDataURL("image/png");
+    const pdf = new jsPDF("portrait", "pt", "a4");
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const imgWidth = pageWidth - 40;
+    const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+    if (imgHeight <= pdf.internal.pageSize.getHeight() - 40) {
+      pdf.addImage(imgData, "PNG", 20, 20, imgWidth, imgHeight);
+    } else {
+      // paginate
+      let position = 0;
+      const pageHeight = (pdf.internal.pageSize.getHeight() - 40) * (canvas.width / imgWidth);
+      while (position < canvas.height) {
+        const pageCanvas = document.createElement("canvas");
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = Math.min(canvas.height - position, pageHeight);
+        const ctx = pageCanvas.getContext("2d");
+        ctx.drawImage(
+          canvas,
+          0,
+          position,
+          canvas.width,
+          pageCanvas.height,
+          0,
+          0,
+          canvas.width,
+          pageCanvas.height
+        );
+        const pageData = pageCanvas.toDataURL("image/png");
+        if (position > 0) pdf.addPage();
+        const h = (pageCanvas.height * imgWidth) / canvas.width;
+        pdf.addImage(pageData, "PNG", 20, 20, imgWidth, h);
+        position += pageCanvas.height;
+      }
+    }
+
+    pdf.save("link-insights.pdf");
+  };
+
+  const chartData =
+    activeView === "isp"
+      ? current.byISP
+      : activeView === "edge"
+      ? current.byEdge
+      : current.byApp;
+
+  return (
+    <div className="page">
+      {/* header */}
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Link Insights</h1>
+          <button className="download-inline" onClick={handleDownloadPDF}>
+            ▼ Download report
+          </button>
+          <p className="page-subtitle">Enterprise-wide degradation overview</p>
+        </div>
+        <div className="header-meta">
+          <div className="header-top-row">
+            <span className="muted small">Time Range:</span>
+            <select
+              className="time-select"
+              value={timeRange}
+              onChange={(e) => setTimeRange(e.target.value)}
+            >
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="1y">Last 1 year</option>
+            </select>
+          </div>
+          <div className="muted small">Last updated: {lastUpdated}</div>
+        </div>
+      </div>
+
+      {/* BLOCK TO EXPORT */}
+      <div ref={exportRef}>
+        {/* KPI section */}
+        <div className="section-title-row">
+          <h2 className="section-heading">SD-WAN impact</h2>
+        </div>
+        <div className="kpi-row">
+          <div className="card kpi-card">
+            <p className="card-label">Fair Degradation Reduced</p>
+            <p className="card-value">{current.kpis.fair} min</p>
+            <p className="muted small">
+              Before: {current.kpis.fairBefore} min → After: {current.kpis.fairAfter} min
+            </p>
+          </div>
+          <div className="card kpi-card">
+            <p className="card-label">Critical Degradation Reduced</p>
+            <p className="card-value">{current.kpis.critical} min</p>
+            <p className="muted small">
+              Before: {current.kpis.criticalBefore} min → After: {current.kpis.criticalAfter} min
+            </p>
+          </div>
+          <div className="card kpi-card">
+            <p className="card-label">Applications Protected</p>
+            <p className="card-value">{current.kpis.apps}</p>
+            <p className="muted small">Experience maintained during degradations</p>
+          </div>
+        </div>
+
+        {/* Incident summary */}
+        <div className="card incident-card">
+          <h2 className="section-title">Incident summary</h2>
+          <p className="muted mb-16">{current.totals}</p>
+
+          <div className="chart-tabs">
+            <button
+              className={activeView === "isp" ? "chart-tab active" : "chart-tab"}
+              onClick={() => setActiveView("isp")}
+            >
+              By ISP
+            </button>
+            <button
+              className={activeView === "edge" ? "chart-tab active" : "chart-tab"}
+              onClick={() => setActiveView("edge")}
+            >
+              By Edge
+            </button>
+            <button
+              className={activeView === "app" ? "chart-tab active" : "chart-tab"}
+              onClick={() => setActiveView("app")}
+            >
+              By Application
+            </button>
+          </div>
+
+          <div className="chart-wrapper">
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={chartData} barSize={38}>
+                <XAxis dataKey="name" tickLine={false} axisLine={false} />
+                <YAxis tickLine={false} axisLine={false} />
+                <Tooltip />
+                <Bar dataKey="incidents" fill="#0079ad" radius={[8, 8, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* hidden versions for PDF */}
+          <div className="pdf-charts-hidden">
+            <ResponsiveContainer width="100%" height={180}>
+              <BarChart data={current.byISP}>
+                <XAxis dataKey="name" />
+                <YAxis />
+                <Bar dataKey="incidents" fill="#0079ad" />
+              </BarChart>
+            </ResponsiveContainer>
+            <ResponsiveContainer width="100%" height={180}>
+              <BarChart data={current.byEdge}>
+                <XAxis dataKey="name" />
+                <YAxis />
+                <Bar dataKey="incidents" fill="#0079ad" />
+              </BarChart>
+            </ResponsiveContainer>
+            <ResponsiveContainer width="100%" height={180}>
+              <BarChart data={current.byApp}>
+                <XAxis dataKey="name" />
+                <YAxis />
+                <Bar dataKey="incidents" fill="#0079ad" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Top links chart + toggle */}
+        <div className="top-links-header">
+          <h2 className="section-heading">Link hot spots</h2>
+          <button
+            className="linklike-button"
+            onClick={() => setShowLinksChart((s) => !s)}
+          >
+            {showLinksChart ? "Hide chart" : "Show chart"}
+          </button>
+        </div>
+        {showLinksChart && (
+          <div className="card top-links-card">
+            <h3 className="section-title">Top 10 links by incidents</h3>
+            <p className="muted mb-16">
+              Based on selected time range (
+              {timeRange === "7d"
+                ? "last 7 days"
+                : timeRange === "30d"
+                ? "last 30 days"
+                : "last 1 year"}
+              )
+            </p>
+            <div className="chart-wrapper">
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={top10Links} barSize={28}>
+                  <XAxis dataKey="name" tickLine={false} />
+                  <YAxis tickLine={false} />
+                  <Tooltip />
+                  <Bar dataKey="incidents" fill="#2f8400" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {/* invisible for PDF when user hides it on screen */}
+        {!showLinksChart && (
+          <div className="pdf-only card top-links-card">
+            <h3 className="section-title">Top 10 links by incidents</h3>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={top10Links}>
+                <XAxis dataKey="name" />
+                <YAxis />
+                <Bar dataKey="incidents" fill="#2f8400" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* table */}
+      <div className="card">
+        <div className="table-header table-header-left">
+          <div>
+            <h2 className="section-title">Link incident details</h2>
+            <p className="muted small">
+              Click a link to view incident timeline and affected applications.
+            </p>
+          </div>
+          <div className="table-actions-right">
+            <button className="toggle-button" onClick={handleDownloadCSV}>
+              Download CSV
+            </button>
+          </div>
+        </div>
+        <div className="table-actions-left">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="search-input"
+            placeholder="Search link, edge, ISP…"
+          />
+          <button
+            className={showTech ? "toggle-button on" : "toggle-button"}
+            onClick={() => setShowTech((s) => !s)}
+          >
+            {showTech ? "Hide P95" : "Show P95"}
+          </button>
+        </div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Link</th>
+              <th>Edge</th>
+              <th>ISP</th>
+              <th>Incident Count</th>
+              <th>Fair Degradation</th>
+              <th>Critical Degradation</th>
+              {showTech && <th>Latency P95</th>}
+              {showTech && <th>Jitter P95</th>}
+              {showTech && <th>Loss P95</th>}
+              <th>Last Incident</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredLinks.map((row, idx) => (
+              <tr key={idx}>
+                <td>
+                  <button
+                    className="link-button"
+                    onClick={() => navigate(`/link-insights/${row.link}`)}
+                  >
+                    {row.link}
+                  </button>
+                </td>
+                <td>{row.edge}</td>
+                <td>{row.isp}</td>
+                <td className="strong">{row.incidents}</td>
+                <td>{row.fair}</td>
+                <td>{row.critical}</td>
+                {showTech && <td>{row.latencyP95}</td>}
+                {showTech && <td>{row.jitterP95}</td>}
+                {showTech && <td>{row.lossP95}</td>}
+                <td>{row.last}</td>
+              </tr>
+            ))}
+            {filteredLinks.length === 0 && (
+              <tr>
+                <td
+                  colSpan={showTech ? 10 : 7}
+                  className="muted small"
+                  style={{ padding: "12px 0" }}
+                >
+                  No matching links.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
